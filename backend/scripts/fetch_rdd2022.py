@@ -1,13 +1,16 @@
-"""Downloads individual RDD2022 countries without fetching the whole 13 GB archive.
+"""Downloads the India part of RDD2022 without fetching the whole 13 GB archive.
+
+RoadTwin is scoped to the Indian road network, so India is the only country
+this script will fetch.
 
 The FigShare release is one outer zip whose members are per-country zips,
 stored uncompressed. HTTP range requests let us read just the countries we
 want. Usage, from the repository root:
 
-    python -m backend.scripts.fetch_rdd2022 India Japan Czech United_States
-    python -m backend.scripts.fetch_rdd2022 --out-dir /Volumes/Disk/rdd2022 Czech
+    python -m backend.scripts.fetch_rdd2022
+    python -m backend.scripts.fetch_rdd2022 --out-dir /Volumes/Disk/rdd2022
 
-Output lands in <out-dir>/<Country>/{train,test}/... (default data/rdd2022,
+Output lands in <out-dir>/India/{train,test}/... (default data/rdd2022,
 gitignored). Interrupted downloads resume. Only
 `train` has XML labels; the public `test` split is images only.
 """
@@ -169,7 +172,7 @@ def fetch_country(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("countries", nargs="+")
+    ap.add_argument("countries", nargs="*", default=["India"], choices=["India"])
     ap.add_argument("--out-dir", type=pathlib.Path, default=OUT_DIR)
     ap.add_argument("--workers", type=int, default=32)
     args = ap.parse_args()

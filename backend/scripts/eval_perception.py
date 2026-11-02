@@ -1,15 +1,16 @@
 """Scores YOLO weights plus RoadTwin's post-processing on labelled RDD2022 images.
 
     python -m backend.scripts.eval_perception --weights models/oracl4_yolov8s.pt \\
-        --dataset data/rdd2022/Czech --limit 500 --out data/eval/czech.json
+        --dataset data/rdd2022/India --limit 500 --out data/eval/india.json
 
 Inference runs once per image at the lowest swept confidence; every
 (confidence, merge on/off) setting is then scored from those cached
 detections. "merge" is `merge_overlapping`, i.e. what the worker does before
 persisting, so the numbers describe the pipeline, not bare YOLO.
 
-Only `train/` has labels in the public RDD2022 release. If the weights were
-trained on the country you point this at, the scores are optimistic -- the
+RoadTwin is scoped to Indian roads, so only the India data is accepted.
+Only `train/` has labels in the public RDD2022 release, and the weights were
+trained on India data, so the scores are in-domain and optimistic -- the
 report records the dataset path so that stays visible.
 """
 
@@ -67,7 +68,7 @@ def _num(x: float):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--weights", required=True)
-    ap.add_argument("--dataset", required=True, type=pathlib.Path, help="e.g. data/rdd2022/Czech")
+    ap.add_argument("--dataset", required=True, type=pathlib.Path, help="the RDD2022 India folder, e.g. data/rdd2022/India")
     ap.add_argument("--split", default="train")
     ap.add_argument("--limit", type=int, default=500)
     ap.add_argument("--seed", type=int, default=0)
@@ -77,6 +78,8 @@ def main() -> None:
     ap.add_argument("--out", type=pathlib.Path)
     args = ap.parse_args()
 
+    if args.dataset.name != "India":
+        sys.exit("RoadTwin is scoped to Indian roads; point --dataset at the RDD2022 India folder")
     pairs = pick_images(args.dataset, args.split, args.limit, args.seed)
     if not pairs:
         sys.exit(f"no labelled images under {args.dataset}/{args.split}")

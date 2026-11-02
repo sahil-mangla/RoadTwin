@@ -85,7 +85,7 @@ Inference runs in a background `arq` worker, never in the upload request.
 
 1. `docker compose up -d redis`
 2. `pip install -r backend/requirements-ml.txt` (install a torch build for your machine first).
-3. Point `YOLO_WEIGHTS_PATH` in `backend/.env` at RDD2022-trained YOLOv8 weights. The weights in use are `models/oracl4_yolov8s.pt` (untracked; `models/` is gitignored): YOLOv8s, four classes (longitudinal / transverse / alligator crack, pothole), trained on RDD Japan+India with its own logged validation of mAP50 0.55, mAP50-95 0.25. That is not a full RDD2022 benchmark. Every Detection stores `model_version` (`<file>@<sha256[:12]>`), so a weights change is visible in the history. Class names that don't map to a D00/D10/D20/D40 code are logged at worker startup.
+3. Point `YOLO_WEIGHTS_PATH` in `backend/.env` at RDD2022-trained YOLOv8 weights. The weights in use are `models/oracl4_yolov8s.pt` (untracked; `models/` is gitignored): YOLOv8s, four classes (longitudinal / transverse / alligator crack, pothole), trained on RDD Japan+India with its own logged validation of mAP50 0.55, mAP50-95 0.25. That is not a full RDD2022 benchmark. RoadTwin is scoped to the Indian road network: the evaluation uses only RDD2022's India data (`python -m backend.scripts.fetch_rdd2022`, then `python -m backend.scripts.eval_perception --dataset <path>/India`), and no foreign data is fetched or scored. Every Detection stores `model_version` (`<file>@<sha256[:12]>`), so a weights change is visible in the history. Class names that don't map to a D00/D10/D20/D40 code are logged at worker startup.
 4. `arq backend.worker.WorkerSettings` from the repo root.
 
 Without a worker running, submissions still succeed and stay `perception_status=pending`.
