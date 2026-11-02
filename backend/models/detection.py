@@ -41,6 +41,10 @@ class Detection(UUIDPKMixin, Base):
     # here since Phase 1 defines the column, not the computation.
     severity: Mapped[str | None] = mapped_column(nullable=True)
 
+    # Weights that produced this row (`<file>@<sha256[:12]>`); null for rows
+    # written before provenance was recorded.
+    model_version: Mapped[str | None] = mapped_column(nullable=True)
+
     # Shares Report's Postgres enum type instance (not a second sa.Enum) --
     # SCHM-03's status lifecycle applies to both entities identically.
     status: Mapped[ReportStatus] = mapped_column(

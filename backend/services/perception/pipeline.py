@@ -65,6 +65,7 @@ async def process_report(
             bbox_y2=raw.y2,
             bbox_area_ratio=ratio,
             severity=derive_severity(damage_type, ratio),
+            model_version=result.model_version,
         )
 
     await reports.update(report, perception_status="done")

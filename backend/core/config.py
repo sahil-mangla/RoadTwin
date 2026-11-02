@@ -141,8 +141,19 @@ class Settings(BaseSettings):
     deterioration_rapid_per_day: float = -0.5
     deterioration_slow_per_day: float = -0.1
     # Forecast: linear OLS below this many points, damped Holt from here up.
-    forecast_holt_min_points: int = 5
+    # 4 equals the history gate's minimum, so OLS only applies if the gate is
+    # relaxed. Backtest (backend/scripts/backtest_forecast.py): Holt matched
+    # or beat OLS at every history length, and OLS failed badly on plateaus.
+    forecast_holt_min_points: int = 4
     forecast_failure_health_threshold: float = 40.0
+    # Holt trend damping factor; None lets statsmodels estimate it.
+    forecast_damping: float | None = None
+    # Forecast error spread: sqrt((scale * max(fit rmse, 2))^2 * (1 + h/30)
+    # + (per_day * h)^2) health points at horizon h days. 1.25 / 0.15 give
+    # ~90-94% interval coverage on the synthetic backtest (the original
+    # 1.0 / 0.0 covered 61%). Synthetic-history calibration only.
+    forecast_sigma_scale: float = 1.25
+    forecast_sigma_per_day: float = 0.15
     forecast_accuracy_tolerance_days: float = 7.0
 
     # -- Maintenance priority (PRIO-01..03) -- PROVISIONAL, tunable --

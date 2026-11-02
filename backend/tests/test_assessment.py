@@ -117,15 +117,15 @@ async def test_sufficient_history_yields_negative_rate_and_three_horizons(sessio
     assert latest.risk_score is not None and segment.current_risk_score == latest.risk_score
     preds = (await session.scalars(sa.select(Prediction).order_by(Prediction.horizon_days))).all()
     assert [p.horizon_days for p in preds] == [30, 60, 90]
-    assert {p.method for p in preds} == {"linear-ols-v1"}
+    assert {p.method for p in preds} == {"holt-damped-v1"}  # 4 points = forecast_holt_min_points
     assert all(0 <= p.predicted_health_score <= 100 and p.explanation for p in preds)
 
 
 @pytest.mark.postgis
-async def test_five_or_more_points_switch_to_the_smoothing_method(session):
+async def test_longer_history_keeps_using_the_smoothing_method(session):
     await deteriorating_segment(session, days=(0, 5, 10, 15, 20))
     methods = {p.method for p in (await session.scalars(sa.select(Prediction))).all()}
-    assert methods == {"linear-ols-v1", "holt-damped-v1"}  # 4th point linear, 5th Holt
+    assert methods == {"holt-damped-v1"}
 
 
 @pytest.mark.postgis

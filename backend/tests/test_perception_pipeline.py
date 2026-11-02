@@ -36,6 +36,7 @@ async def test_one_detection_row_per_defect(session, jpeg_bytes):
     assert {r.damage_type for r in rows} == {"D40", "D00"}
     assert all(r.severity in {"low", "moderate", "high", "critical"} for r in rows)
     assert all(0 < r.bbox_area_ratio <= 1 for r in rows)
+    assert {r.model_version for r in rows} == {"stub"}
     assert report.perception_status == "done"
 
 

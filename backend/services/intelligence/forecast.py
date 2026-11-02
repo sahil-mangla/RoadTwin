@@ -11,8 +11,12 @@ Method escalation, per the project's no-black-box rule:
 Forecasts are clamped to [0, 100]. Failure probability is the chance the
 forecast falls below the failure threshold, assuming normally distributed
 error with spread taken from the fit's own residuals and widened with the
-horizon. All of this is provisional and is explained in plain language on
-every forecast. Pure functions, no I/O.
+horizon (`forecast_sigma_*`, calibrated on the synthetic backtest in
+backend/scripts/backtest_forecast.py). Known limit from that backtest: the
+damped trend is optimistic for roads whose decline keeps accelerating, so
+mid-range failure probabilities understate risk for them. All of this is
+provisional and is explained in plain language on every forecast. Pure
+functions, no I/O.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ METHOD_HOLT = "holt-damped-v1"
 class HorizonForecast:
     horizon_days: int
     predicted_health_score: float
+    sigma: float          # typical error (health points) used for the risk estimate
     failure_probability: float
     confidence: float
     method: str
@@ -76,7 +81,9 @@ def _linear(points: list[HealthPoint], horizons: tuple[int, ...]) -> tuple[dict[
     return {h: float(slope * (x[-1] + h) + intercept) for h in horizons}, rmse
 
 
-def _holt(points: list[HealthPoint], horizons: tuple[int, ...]) -> tuple[dict[int, float], float]:
+def _holt(
+    points: list[HealthPoint], horizons: tuple[int, ...], damping: float | None = None
+) -> tuple[dict[int, float], float]:
     from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
     series = _daily_series(points)
@@ -84,7 +91,7 @@ def _holt(points: list[HealthPoint], horizons: tuple[int, ...]) -> tuple[dict[in
         warnings.simplefilter("ignore")
         fit = ExponentialSmoothing(
             series, trend="add", damped_trend=True, initialization_method="estimated"
-        ).fit()
+        ).fit(**({} if damping is None else {"damping_trend": damping}))
         ahead = np.asarray(fit.forecast(max(horizons)))
     rmse = float(np.sqrt(np.mean((series - np.asarray(fit.fittedvalues)) ** 2)))
     return {h: float(ahead[h - 1]) for h in horizons}, rmse
@@ -99,7 +106,7 @@ def forecast_health(
     if len(points) < 2:
         raise ValueError("at least two health points are required")
     if len(points) >= cfg.forecast_holt_min_points:
-        raw, rmse = _holt(points, horizons)
+        raw, rmse = _holt(points, horizons, cfg.forecast_damping)
         method = METHOD_HOLT
         how = (
             f"Holt's linear exponential smoothing with a damped trend, fitted to "
@@ -118,22 +125,27 @@ def forecast_health(
     results = []
     for h in horizons:
         predicted = _clamp(raw[h])
-        sigma = max(rmse, 2.0) * math.sqrt(1 + h / 30)
+        sigma = math.hypot(
+            cfg.forecast_sigma_scale * max(rmse, 2.0) * math.sqrt(1 + h / 30),
+            cfg.forecast_sigma_per_day * h,
+        )
         failure = _normal_cdf((cfg.forecast_failure_health_threshold - predicted) / sigma)
         confidence = _clamp(1 - rmse / 10, 0.0, 1.0) * (span / (span + h))
         results.append(
             HorizonForecast(
                 horizon_days=h,
                 predicted_health_score=predicted,
+                sigma=sigma,
                 failure_probability=_clamp(failure, 0.0, 1.0),
                 confidence=confidence,
                 method=method,
                 explanation=(
                     f"Predicted health {predicted:.1f} in {h} days using {how} "
-                    f"The fit's typical error is {rmse:.1f} points, so confidence is "
-                    f"{confidence:.0%}. 'Failure probability' is the estimated chance health "
-                    f"falls below {cfg.forecast_failure_health_threshold:g}. "
-                    f"Provisional baseline, not a validated model."
+                    f"Allowing for typical error of about ±{sigma:.0f} points at this horizon, "
+                    f"confidence is {confidence:.0%}. 'Failure probability' is the estimated "
+                    f"chance health falls below {cfg.forecast_failure_health_threshold:g}; it "
+                    f"tends to understate risk on roads whose decline is speeding up. "
+                    f"Provisional baseline, tested only on simulated road histories."
                 ),
             )
         )

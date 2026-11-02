@@ -122,11 +122,11 @@ def test_gate_thresholds_are_configurable():
 # --- FCST-01 -----------------------------------------------------------------
 
 def test_short_history_uses_the_linear_baseline_and_continues_the_trend():
-    history = pts([90, 85, 80, 75], every_days=10)  # -0.5 / day
+    history = pts([90, 85, 80], every_days=10)  # -0.5 / day; below forecast_holt_min_points
     forecasts = {f.horizon_days: f for f in forecast_health(history)}
     assert set(forecasts) == {30, 60, 90}
     assert all(f.method == METHOD_LINEAR for f in forecasts.values())
-    assert forecasts[30].predicted_health_score == pytest.approx(60, abs=0.5)
+    assert forecasts[30].predicted_health_score == pytest.approx(65, abs=0.5)
     assert forecasts[60].predicted_health_score < forecasts[30].predicted_health_score
 
 
@@ -159,11 +159,13 @@ def test_failure_probability_rises_for_a_road_heading_to_failure():
 
 
 def test_every_forecast_carries_a_plain_language_explanation():
-    for f in forecast_health(pts([90, 85, 80, 75], every_days=10)):
+    for f in forecast_health(pts([90, 85, 80], every_days=10)):
         assert "least squares" in f.explanation and "Provisional" in f.explanation
         assert 0 <= f.confidence <= 1
+    for f in forecast_health(pts([90, 85, 80, 75, 70], every_days=10)):
+        assert "Holt" in f.explanation and "±" in f.explanation
 
 
 def test_longer_horizons_are_less_confident():
-    confidences = [f.confidence for f in forecast_health(pts([90, 86, 83, 79], every_days=10))]
+    confidences = [f.confidence for f in forecast_health(pts([90, 86, 83], every_days=10))]
     assert confidences == sorted(confidences, reverse=True)

@@ -26,6 +26,7 @@ class DetectionCreate(BaseModel):
     bbox_y2: float = Field(ge=0)
     bbox_area_ratio: float = Field(ge=0, le=1)
     severity: str | None = None
+    model_version: str | None = Field(default=None, max_length=128)
 
 
 class DetectionRead(BaseModel):
@@ -40,6 +41,7 @@ class DetectionRead(BaseModel):
     bbox_area_ratio: float
     severity: str | None
     status: str
+    model_version: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
