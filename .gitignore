@@ -10,3 +10,6 @@ frontend/dist/
 .DS_Store
 models/
 data/
+
+# generated research cache
+.planning/research/.cache/

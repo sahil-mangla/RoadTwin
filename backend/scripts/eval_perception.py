@@ -8,15 +8,24 @@ Inference runs once per image at the lowest swept confidence; every
 detections. "merge" is `merge_overlapping`, i.e. what the worker does before
 persisting, so the numbers describe the pipeline, not bare YOLO.
 
-RoadTwin is scoped to Indian roads, so only the India data is accepted.
+Two dataset layouts are supported:
+  --format rdd   RDD2022 (<split>/images, <split>/annotations/xmls/*.xml)
+  --format yolo  YOLO txt (<split>/images, <split>/labels/*.txt); the class
+                 indices map in order onto --yolo-classes, e.g. a single
+                 "pothole" class: --yolo-classes D40
+
 Only `train/` has labels in the public RDD2022 release, and the weights were
-trained on India data, so the scores are in-domain and optimistic -- the
-report records the dataset path so that stays visible.
+trained on RDD2022 data, so those scores are in-domain and optimistic. An
+unrelated dataset (e.g. BharatPotHole) is a genuinely unseen test; pass
+--classes D40 to score only the classes the dataset labels, so unlabelled
+cracks are not counted as false positives. The report records the dataset
+path, so provenance stays visible.
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import pathlib
@@ -26,6 +35,7 @@ import xml.etree.ElementTree as ET
 
 from backend.core.config import settings
 from backend.services.perception.detector import YoloDetector
+from backend.services.perception.severity import canonical_damage_type
 from backend.services.perception.evaluation import (
     EVAL_CLASSES,
     EvalImage,
@@ -49,12 +59,35 @@ def load_truths(xml_path: pathlib.Path) -> list[GroundTruth]:
     return out
 
 
-def pick_images(dataset: pathlib.Path, split: str, limit: int | None, seed: int):
+def load_yolo_truths(
+    txt_path: pathlib.Path, width: int, height: int, class_names: list[str]
+) -> list[GroundTruth]:
+    """YOLO txt rows are `class cx cy w h`, normalised to the image size."""
+    out = []
+    for line in txt_path.read_text().splitlines():
+        parts = line.split()
+        if len(parts) < 5 or int(parts[0]) >= len(class_names):
+            continue
+        vals = [float(v) for v in parts[1:]]
+        if len(vals) == 4:  # box: cx cy w h
+            cx, cy, w, h = vals
+            x1, y1, x2, y2 = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+        else:  # polygon export (a few rows in some sets): x y x y ...; use its bounding box
+            xs, ys = vals[0::2], vals[1::2]
+            x1, y1, x2, y2 = min(xs), min(ys), max(xs), max(ys)
+        out.append(GroundTruth(class_names[int(parts[0])], x1 * width, y1 * height, x2 * width, y2 * height))
+    return out
+
+
+def pick_images(dataset: pathlib.Path, split: str, limit: int | None, seed: int, fmt: str = "rdd"):
     images = sorted((dataset / split / "images").glob("*.jpg"))
-    pairs = [
-        (img, dataset / split / "annotations" / "xmls" / f"{img.stem}.xml")
-        for img in images
-    ]
+    if fmt == "yolo":
+        pairs = [(img, dataset / split / "labels" / f"{img.stem}.txt") for img in images]
+    else:
+        pairs = [
+            (img, dataset / split / "annotations" / "xmls" / f"{img.stem}.xml")
+            for img in images
+        ]
     pairs = [(i, x) for i, x in pairs if x.exists()]
     if limit and limit < len(pairs):
         pairs = random.Random(seed).sample(pairs, limit)
@@ -68,7 +101,10 @@ def _num(x: float):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--weights", required=True)
-    ap.add_argument("--dataset", required=True, type=pathlib.Path, help="the RDD2022 India folder, e.g. data/rdd2022/India")
+    ap.add_argument("--dataset", required=True, type=pathlib.Path, help="dataset folder, e.g. data/rdd2022/India")
+    ap.add_argument("--format", choices=["rdd", "yolo"], default="rdd")
+    ap.add_argument("--yolo-classes", nargs="+", default=["D40"], help="RDD codes for YOLO class indices 0,1,...")
+    ap.add_argument("--classes", nargs="+", default=list(EVAL_CLASSES), help="score only these classes")
     ap.add_argument("--split", default="train")
     ap.add_argument("--limit", type=int, default=500)
     ap.add_argument("--seed", type=int, default=0)
@@ -78,16 +114,28 @@ def main() -> None:
     ap.add_argument("--out", type=pathlib.Path)
     args = ap.parse_args()
 
-    if args.dataset.name != "India":
-        sys.exit("RoadTwin is scoped to Indian roads; point --dataset at the RDD2022 India folder")
-    pairs = pick_images(args.dataset, args.split, args.limit, args.seed)
+    scored_classes = set(args.classes)
+    pairs = pick_images(args.dataset, args.split, args.limit, args.seed, args.format)
     if not pairs:
         sys.exit(f"no labelled images under {args.dataset}/{args.split}")
     detector = YoloDetector(args.weights, conf=min(args.conf))
 
     images = []
-    for n, (img_path, xml_path) in enumerate(pairs, 1):
-        images.append(EvalImage(detector.detect(img_path.read_bytes()), load_truths(xml_path)))
+    for n, (img_path, label_path) in enumerate(pairs, 1):
+        result = detector.detect(img_path.read_bytes())
+        if args.format == "yolo":
+            truths = load_yolo_truths(label_path, result.width, result.height, args.yolo_classes)
+        else:
+            truths = load_truths(label_path)
+        # Drop classes the dataset does not label, on both sides.
+        result = dataclasses.replace(
+            result,
+            detections=[
+                d for d in result.detections if canonical_damage_type(d.damage_type) in scored_classes
+            ],
+        )
+        truths = [t for t in truths if t.damage_type in scored_classes]
+        images.append(EvalImage(result, truths))
         if n % 50 == 0:
             print(f"\r{n}/{len(pairs)} images", end="", file=sys.stderr)
     print(file=sys.stderr)
@@ -126,6 +174,8 @@ def main() -> None:
         "model_version": detector.model_version,
         "dataset": str(args.dataset),
         "split": args.split,
+        "format": args.format,
+        "classes_scored": sorted(scored_classes),
         "n_images": len(images),
         "seed": args.seed,
         "n_gt": {c: sum(1 for i in images for g in i.truths if g.damage_type == c) for c in EVAL_CLASSES},

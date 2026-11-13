@@ -64,20 +64,36 @@ pytest backend/tests/ -v
 
 ## Project status
 
-Phase 1 shipped a **Walking Skeleton** — the seven-entity data contract
-(Report, Detection, RoadSegment, RoadObservation, RoadHealth, Prediction,
-MaintenanceRecommendation) locked and proven reachable end-to-end
-(browser → FastAPI → Postgres/PostGIS → browser) through a minimal skeleton
-page and API. See
-`.planning/phases/01-schema-core-data-contracts/01-SKELETON.md` for what
-was deliberately out of scope in that phase.
+All 38 v1 requirements are implemented and covered by the automated suite
+(231 tests, run with the compose services up). The requirement-by-requirement
+evidence is in `.planning/REQUIREMENTS.md`.
 
-Phase 2 adds the real citizen ingestion path: `POST /api/reports` accepts a
-photo plus coordinates, stores the image in MinIO, attributes the
-submission to a signed device-identity cookie (no account, no email), and
-protects against spam via rate limiting and a GPS-proximity cooldown. No
-perception (YOLO detection), clustering, evidence fusion, health scoring,
-forecasting, or priority scoring exists yet.
+The pipeline, in order: citizen report with photo and GPS (identity cookie,
+rate limits, MinIO storage) → background YOLOv8 perception, one `Detection`
+per defect with box-derived severity → DBSCAN duplicate merge and stable road
+segments → evidence-fused observations with corroboration → health score,
+deterioration rate and 30/60/90-day forecast (withheld until enough history)
+→ explained priority queue → public map and authority dashboard with a repair
+workflow and citizen notifications.
+
+What is **not** validated: the severity bands, evidence weights, health and
+priority weights, and behaviour on real citizen phone photos. The UI labels
+all scores provisional. The detector's measured accuracy and the open
+validation work are in `.planning/ROADMAP.md`.
+
+Walking-skeleton history: Phase 1 proved the seven-entity data contract
+end to end; see `.planning/phases/01-schema-core-data-contracts/01-SKELETON.md`.
+
+### Evaluating the detector on other datasets
+
+`backend.scripts.eval_perception` scores the weights plus the pipeline's
+post-processing. Besides RDD2022 (`--format rdd`, the default) it reads YOLO
+text labels (`--format yolo --yolo-classes D40`), and `--classes D40` scores
+only the classes a dataset labels. BharatPotHole (Kaggle
+`surbhisaswatimohanty/bharatpothole`, a Roboflow export released as CC BY 4.0
+on its Roboflow page and CC-BY-SA-4.0 on Kaggle) is a pothole-only dashcam
+set that these weights never saw. Its splits share source videos, so treat
+every split as one unseen test set rather than as independent held-out data.
 
 ## Perception worker (Phase 3)
 

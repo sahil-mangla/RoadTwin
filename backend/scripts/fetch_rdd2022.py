@@ -31,7 +31,9 @@ import zipfile
 OUTER_URL = "https://ndownloader.figshare.com/files/38030910"
 OUT_DIR = pathlib.Path("data/rdd2022")
 PART = 4 << 20
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+# FigShare's front end answers 403 to a "Mozilla/5.0" User-Agent (seen 2026-11);
+# urllib's default is accepted, so send no User-Agent override.
+HEADERS: dict[str, str] = {}
 
 
 def _resolve(url: str) -> tuple[str, int]:
@@ -172,13 +174,14 @@ def fetch_country(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("countries", nargs="*", default=["India"], choices=["India"])
+    # No `default=`: argparse validates a list default against `choices` and rejects it.
+    ap.add_argument("countries", nargs="*", choices=["India"])
     ap.add_argument("--out-dir", type=pathlib.Path, default=OUT_DIR)
     ap.add_argument("--workers", type=int, default=32)
     args = ap.parse_args()
     src = _Source()
     members = _members(src.url, src.total)
-    for country in args.countries:
+    for country in args.countries or ["India"]:
         print(fetch_country(country, src, members, args.out_dir, args.workers))
 
 
