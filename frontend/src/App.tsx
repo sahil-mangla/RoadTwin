@@ -6,7 +6,8 @@ import { ReportSubmitPage } from "./pages/ReportSubmitPage";
 import { SkeletonPage } from "./pages/SkeletonPage";
 
 // A tiny hash router: four pages with shareable URLs (#/map, #/authority)
-// does not yet justify a routing dependency.
+// does not yet justify a routing dependency. The internal diagnostic page is
+// not linked; it is still reachable at #/diagnostic for development.
 const PAGES = {
   report: "Report damage",
   map: "Road health map",
@@ -39,7 +40,7 @@ function App() {
         </p>
       </header>
       <nav className="main-nav">
-        {(Object.keys(PAGES) as Page[]).map((key) => (
+        {(Object.keys(PAGES) as Page[]).filter((key) => key !== "diagnostic").map((key) => (
           <a key={key} href={`#/${key}`} className={page === key ? "active" : ""}>
             {PAGES[key]}
           </a>

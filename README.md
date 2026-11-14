@@ -13,6 +13,10 @@ maintenance queue for road authorities.
 - Python 3.12+
 - Node 20+
 
+## Quick demo
+
+`make demo` starts the services, seeds a simulated nine-month district (its own `roadtwin_demo` database), and launches the API, web app and detection worker. The walkthrough is in `docs/DEMO.md`.
+
 ## Run the full stack locally
 
 1. `docker compose up -d` — brings up both Postgres+PostGIS and MinIO. The
@@ -94,6 +98,14 @@ only the classes a dataset labels. BharatPotHole (Kaggle
 on its Roboflow page and CC-BY-SA-4.0 on Kaggle) is a pothole-only dashcam
 set that these weights never saw. Its splits share source videos, so treat
 every split as one unseen test set rather than as independent held-out data.
+
+### Rating severity by hand
+
+Severity has no public ground truth, so it is calibrated with human ratings.
+
+1. `python -m backend.scripts.build_rating_set` samples 150 anonymised images (phone, survey, dashcam) into `data/rating`, with the pipeline's own answers in `data/rating/key.json` (keep that from raters).
+2. Each rater opens `data/rating/index.html` (or `python -m http.server -d data/rating` for phones), rates with the on-page rubric, and downloads `ratings_<name>.json`.
+3. Put the files in `data/rating/ratings/` and run `python -m backend.scripts.analyze_ratings`: inter-rater agreement, pipeline vs consensus per source, and a confusion matrix.
 
 ## Perception worker (Phase 3)
 

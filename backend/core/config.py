@@ -124,8 +124,12 @@ class Settings(BaseSettings):
     # Evidence-weighted damages per 100 m at which the density burden is 100.
     health_density_saturation_per_100m: float = 5.0
     health_density_min_length_meters: float = 50.0
-    # Damage first seen within this window counts as "recent deterioration".
-    health_temporal_window_days: float = 30.0
+    # Temporal burden = persistence of unrepaired damage: each damage adds
+    # evidence * min(age / age_saturation_days, 1), and `health_temporal_saturation`
+    # such damage-equivalents give a burden of 100. It only grows with time
+    # until a repair clears the damage (a recency window would let health
+    # "recover" on its own when old damage aged out of it).
+    health_temporal_age_saturation_days: float = 180.0
     health_temporal_saturation: float = 3.0
     # A new RoadHealth row is appended when the score moved by at least
     # `health_resnapshot_delta` points or the last row is older than the

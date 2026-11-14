@@ -13,6 +13,7 @@ from backend.db.repository import (
 )
 from backend.models.forecast_evaluation import ForecastEvaluation
 from backend.models.prediction import Prediction
+from backend.models.report import Report
 from backend.models.road_health import RoadHealth
 from backend.services.intelligence.assessment import assess_segments, evaluate_forecasts
 
@@ -217,3 +218,31 @@ async def test_health_endpoints_404_for_unknown_segment(client):
     missing = "00000000-0000-0000-0000-000000000000"
     assert (await client.get(f"/api/segments/{missing}/health")).status_code == 404
     assert (await client.get(f"/api/segments/{missing}/forecast")).status_code == 404
+
+
+@pytest.mark.postgis
+async def test_a_closer_duplicate_report_raises_the_damages_severity(session):
+    """GPS-grouped duplicates are other views of one damage; the clearest one sets severity."""
+    segment = await make_segment(session)
+    await add_damage(session, segment, day(0), severity="low", tag="far")
+    await assess_segments(session, now=day(0))
+    far_only = (await health_rows(session, segment))[-1].health_score
+
+    canonical = (await session.scalars(sa.select(Report))).one()
+    close = await ReportRepository(session).create(
+        latitude=13.0, longitude=77.6, timestamp=day(1), perception_status="done",
+        submitter_identity_key="close", segment_id=segment.id, duplicate_of_id=canonical.id,
+    )
+    detection = await DetectionRepository(session).create(
+        report_id=close.id, damage_type="D40", confidence=0.9,
+        bbox_x1=0, bbox_y1=0, bbox_x2=1, bbox_y2=1, bbox_area_ratio=0.3, severity="critical",
+    )
+    await RoadObservationRepository(session).create(
+        road_segment_id=segment.id, report_id=close.id, detection_id=detection.id,
+        observed_at=day(1), severity="critical", damage_type="D40", confidence=0.9,
+        verification_score=0.9, recorded_at=day(1),
+    )
+    await assess_segments(session, now=day(1))
+    with_close_up = (await health_rows(session, segment))[-1].health_score
+
+    assert with_close_up < far_only  # same one damage, now rated by its clearest view

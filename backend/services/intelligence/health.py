@@ -8,7 +8,9 @@ Each burden is on a 0-100 scale. All weights and saturation points are
 PROVISIONAL, tunable settings, not validated constants. Damages are
 distinct physical defects (one per canonical report detection); each
 carries an evidence score, so unproven damage weighs less than confirmed
-damage. Pure functions, no I/O.
+damage. The temporal term is the persistence of unrepaired damage (its age,
+saturating), so health never improves just because time passed. Pure
+functions, no I/O.
 """
 
 from __future__ import annotations
@@ -20,6 +22,21 @@ from backend.core.config import Settings, settings as default_settings
 
 SEVERITY_POINTS = {"low": 0.25, "moderate": 0.5, "high": 0.75, "critical": 1.0}
 DEFAULT_SEVERITY_POINTS = 0.5
+SEVERITY_ORDER = ("low", "moderate", "high", "critical")
+
+
+def pool_severities(own: list[str | None], others: list[str | None]) -> list[str | None]:
+    """Severities for one damage type of a canonical report, given its duplicates.
+
+    Severity comes from a box's share of the frame, so it depends on how far
+    the camera was. Reports that GPS grouped onto the same damage are other
+    views of it, and the closest view is the most informative. The canonical
+    report's n detections therefore take the n most severe readings among
+    its own and its duplicates', most severe first. Never lowers a severity.
+    """
+    rank = {s: i for i, s in enumerate(SEVERITY_ORDER)}
+    pooled = sorted(own + others, key=lambda s: rank.get(s, -1), reverse=True)
+    return pooled[: len(own)]
 
 # (inclusive lower bound, label), descending.
 BANDS = (
@@ -89,15 +106,20 @@ def compute_health(
     )
     evidence_count = sum(d.evidence for d in damages)
     length = max(length_meters or 0.0, cfg.health_density_min_length_meters)
-    window_start = now - dt.timedelta(days=cfg.health_temporal_window_days)
-    recent = sum(d.evidence for d in damages if d.first_observed_at >= window_start)
+    # Persistence: damage left unrepaired keeps weighing more as it ages, and
+    # never recovers on its own (only a repair removes it from `damages`).
+    persistence = sum(
+        d.evidence
+        * min(max((now - d.first_observed_at).total_seconds() / 86400, 0.0) / cfg.health_temporal_age_saturation_days, 1.0)
+        for d in damages
+    )
 
     burdens = {
         "severity": _cap(100 * severity_load / cfg.health_severity_saturation),
         "density": _cap(
             100 * (evidence_count / length * 100) / cfg.health_density_saturation_per_100m
         ),
-        "temporal": _cap(100 * recent / cfg.health_temporal_saturation),
+        "temporal": _cap(100 * persistence / cfg.health_temporal_saturation),
         "evidence": _cap(100 * evidence_count / len(damages)),
     }
     damage_burden = sum(weights[k] * burdens[k] for k in weights)

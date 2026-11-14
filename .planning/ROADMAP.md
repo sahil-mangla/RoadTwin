@@ -205,6 +205,23 @@ Checked by drawing boxes on frames: labels are correct (boxes sit on real pothol
 
 Decision (user, 2026-11-13): country is not a constraint. Any road-damage data that makes the pothole detector more accurate is acceptable, so the India-only rule applies to the product's focus, not to training data. Fine-tuning moves from "backlog item 3" to a planned step.
 
+### Fine-tune run 1 (2026-11-13): result
+Fine-tuned from the old weights on RDD India + BharatPotHole + DataCluster (group-split; `data/finetune`). 6 of 12 epochs ran before early stopping (patience 5 on mAP50-95; `lr0` was ignored by `optimizer=auto`, which used AdamW 0.00125). Scored on held-out groups, conf sweep, merge on; `last.pt` is epoch 6, `best.pt` epoch 1:
+
+| Held-out set | Old AP50 | best.pt | last.pt |
+|---|---|---|---|
+| BharatPotHole dashcam, potholes (600 GT) | 0.002 | 0.18 | **0.29** |
+| DataCluster phone photos, potholes (204 GT) | 0.28 | **0.39** | 0.38 |
+| RDD India, potholes (181 GT) | **0.56** | 0.32 | 0.24 |
+| RDD India, all four classes mAP50 | **0.60** | 0.30 | 0.37 |
+
+Potholes on unseen roads improved a lot; RDD cracks and RDD potholes regressed. The old weights were trained on RDD India, so 0.60 is optimistic, but the drop is too large to accept. Not swapped in. Next: resume from `last.pt`, fixed optimizer and lr, patience off, more RDD weight.
+
+### Severity and health review (2026-11-14)
+* Severity from box area is camera-distance dependent: 94% of ground-truth dashcam potholes read "low" (phone photos spread 58/23/13/6% low/moderate/high/critical). GPS cannot supply scale, but it groups reports of one damage, so a damage now takes the most severe reading among its duplicates (`pool_severities`). Calibration still needs human ratings: `build_rating_set.py`, the rating page, `analyze_ratings.py`.
+* Health's temporal term was a 30-day recency window, so unrepaired damage "recovered" 20 points at day 31. It is now persistence (age of unrepaired damage, saturating at 180 days), which never improves with time alone. Side effect: a heavily damaged, unchanged road drifts down by up to ~0.13 points/day.
+* Priority weights are robust: all eight moved +-20% gives Spearman >= 0.978 and top-30 overlap >= 0.90. Open: a segment with unknown external data scores higher than the same damage with known low-risk data (51 vs 41).
+
 ### Not validated
 Severity bands, evidence-fusion weights, health and priority weights, the mid-range failure-probability values (understated for accelerating decline), and the whole pipeline on real citizen phone photos.
 

@@ -35,7 +35,12 @@ from backend.services.intelligence.deterioration import (
     trend_label,
 )
 from backend.services.intelligence.forecast import forecast_health
-from backend.services.intelligence.health import Damage, compute_health
+from backend.services.intelligence.health import (
+    SEVERITY_ORDER,
+    Damage,
+    compute_health,
+    pool_severities,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +64,7 @@ async def assess_segments(session: AsyncSession, now: dt.datetime | None = None)
         )
     ).all()
 
-    latest: dict[uuid.UUID, tuple[RoadObservation, bool]] = {}
+    latest: dict[uuid.UUID, tuple[RoadObservation, bool, uuid.UUID | None]] = {}
     obs_reports: dict[uuid.UUID, set[uuid.UUID]] = {}
     last_seen: dict[uuid.UUID, dt.datetime] = {}
     for obs, duplicate_of in rows:
@@ -68,13 +73,31 @@ async def assess_segments(session: AsyncSession, now: dt.datetime | None = None)
             last_seen.get(obs.road_segment_id, obs.observed_at), obs.observed_at
         )
         key = obs.detection_id or obs.id
-        latest[key] = (obs, duplicate_of is None)  # ascending recorded_at: newest wins
+        latest[key] = (obs, duplicate_of is None, duplicate_of)  # ascending recorded_at: newest wins
+
+    # Near-duplicates describe damage already counted, but they are other
+    # views of it: pool their severity readings into the canonical's.
+    own: dict[tuple, list] = {}
+    others: dict[tuple, list] = {}
+    for obs, canon, dup_of in latest.values():
+        group = (obs.report_id if canon else dup_of, obs.damage_type)
+        (own if canon else others).setdefault(group, []).append(obs)
+    pooled: dict[uuid.UUID, str | None] = {}
+    for group, observations in own.items():
+        observations.sort(
+            key=lambda o: SEVERITY_ORDER.index(o.severity) if o.severity in SEVERITY_ORDER else -1,
+            reverse=True,
+        )
+        severities = pool_severities(
+            [o.severity for o in observations], [o.severity for o in others.get(group, [])]
+        )
+        pooled.update({o.id: s for o, s in zip(observations, severities)})
 
     damages: dict[uuid.UUID, list[Damage]] = {}
-    for obs, is_canonical in latest.values():
-        if is_canonical:  # near-duplicates describe damage already counted
+    for obs, is_canonical, _ in latest.values():
+        if is_canonical:
             damages.setdefault(obs.road_segment_id, []).append(
-                Damage(obs.severity, obs.verification_score or 0.0, obs.observed_at)
+                Damage(pooled.get(obs.id, obs.severity), obs.verification_score or 0.0, obs.observed_at)
             )
 
     segments = (

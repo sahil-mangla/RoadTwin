@@ -57,11 +57,19 @@ def test_unproven_damage_hurts_less_than_confirmed_damage():
     assert weak > strong
 
 
-def test_recent_damage_lowers_health_more_than_old_damage():
-    old = compute_health([damage(days_ago=200)], 100, NOW)
-    new = compute_health([damage(days_ago=3)], 100, NOW)
-    assert new.score < old.score
-    assert new.burdens["temporal"] > old.burdens["temporal"] == 0
+def test_unrepaired_damage_weighs_more_as_it_ages():
+    new = compute_health([damage(days_ago=0)], 100, NOW)
+    old = compute_health([damage(days_ago=90)], 100, NOW)
+    assert old.score < new.score
+    assert new.burdens["temporal"] == 0 < old.burdens["temporal"]
+
+
+def test_health_never_recovers_just_because_time_passed():
+    damages = [damage(days_ago=0)] * 4
+    scores = [
+        compute_health(damages, 100, NOW + dt.timedelta(days=d)).score for d in range(0, 400, 5)
+    ]
+    assert scores == sorted(scores, reverse=True)  # monotonically non-increasing
 
 
 def test_same_damage_on_a_shorter_road_is_denser():
@@ -169,3 +177,14 @@ def test_every_forecast_carries_a_plain_language_explanation():
 def test_longer_horizons_are_less_confident():
     confidences = [f.confidence for f in forecast_health(pts([90, 86, 83], every_days=10))]
     assert confidences == sorted(confidences, reverse=True)
+
+
+def test_pooled_severity_takes_the_clearest_view_and_never_lowers():
+    from backend.services.intelligence.health import pool_severities
+
+    assert pool_severities(["low"], ["moderate", "high"]) == ["high"]
+    assert pool_severities(["high"], ["low"]) == ["high"]
+    assert pool_severities(["low"], []) == ["low"]
+    # n detections take the n most severe readings among own + duplicates.
+    assert pool_severities(["high", "low"], ["critical", "moderate"]) == ["critical", "high"]
+    assert pool_severities([None], ["low"]) == ["low"]

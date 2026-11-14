@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road Damage Rating</title>
+<style>
+  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#5b6670; --card:#fff; --line:#d5dae0; --accent:#1d5fd1; --accent-fg:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171a; --fg:#e7eaee; --muted:#9aa5b0; --card:#1d2227; --line:#333b43; --accent:#5b97ff; --accent-fg:#0b1220; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.15rem; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; }
+  .stage { display:flex; justify-content:center; background:#000; border-radius:8px; }
+  .stage img { max-width:100%; max-height:62vh; object-fit:contain; display:block; }
+  .buttons { display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:8px; margin-top:12px; }
+  button { font:inherit; padding:12px 8px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; min-height:48px; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input[type=text] { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+  progress { width:100%; height:10px; }
+  details summary { cursor:pointer; font-weight:600; }
+  table { border-collapse: collapse; width:100%; font-size:.92rem; margin-top:8px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px; font-size:.8rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Road damage severity rating</h1>
+  <p class="muted">Rate the <b>worst</b> damage you can see in each photo. Work alone and don't discuss ratings; the point is independent judgement. Your answers save in this browser as you go.</p>
+
+  <div class="card" id="setup">
+    <div class="row">
+      <label for="who">Your name</label>
+      <input id="who" type="text" autocomplete="off" placeholder="e.g. sahil">
+      <button id="start" style="min-width:90px">Start</button>
+    </div>
+    <details style="margin-top:10px" open>
+      <summary>Rubric (read once)</summary>
+      <table>
+        <tr><th>Rating</th><th>What you see</th></tr>
+        <tr><td><b>1 Low</b></td><td>Hairline or small cracks; a pothole smaller than a dinner plate (under about 20 cm). A vehicle would barely notice it.</td></tr>
+        <tr><td><b>2 Moderate</b></td><td>Pothole about 20–40 cm, shallow; or a clear crack running along or across the lane; early patchy cracking. A vehicle would feel it.</td></tr>
+        <tr><td><b>3 High</b></td><td>Pothole about 40–70 cm or clearly deep; connected alligator cracking over a wheel path; several close potholes. Likely to damage tyres or suspension.</td></tr>
+        <tr><td><b>4 Critical</b></td><td>Pothole over about 70 cm or very deep with broken edges or exposed base; the surface is failing across much of the lane. A hazard to two-wheelers and cars at speed; repair now.</td></tr>
+        <tr><td><b>0 None</b></td><td>No road damage visible.</td></tr>
+        <tr><td><b>? Can't tell</b></td><td>Too far, dark, blurry or blocked to judge size.</td></tr>
+      </table>
+      <p class="muted">Judge real-world size and danger, not how big the damage looks in the photo. A tiny pothole shot from a car's windscreen far down the road may be larger than it looks; use lane width (about 3 m) and vehicles to estimate scale.</p>
+    </details>
+  </div>
+
+  <div class="card" id="work" hidden>
+    <progress id="bar" max="1" value="0" aria-label="progress"></progress>
+    <div class="row" style="justify-content:space-between; margin:6px 0">
+      <span id="count" class="muted"></span>
+      <span class="muted">Keys: <kbd>0</kbd>-<kbd>4</kbd> rate, <kbd>?</kbd> can't tell, <kbd>←</kbd> back</span>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="buttons" id="buttons"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="back">← Back</button>
+      <button id="skip">Skip</button>
+      <button id="export" style="margin-left:auto">Download my ratings</button>
+    </div>
+  </div>
+</main>
+
+<script src="manifest.js"></script>
+<script>
+const CHOICES = [["1","Low"],["2","Moderate"],["3","High"],["4","Critical"],["0","None"],["?","Can't tell"]];
+const $ = id => document.getElementById(id);
+let who = "", ratings = {}, i = 0;
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} },
+};
+const keyOf = () => "rating:" + who;
+
+function load(){ try { ratings = JSON.parse(store.get(keyOf()) || "{}"); } catch { ratings = {}; } }
+function save(){ store.set(keyOf(), JSON.stringify(ratings)); }
+
+function render(){
+  const m = window.MANIFEST;
+  if (i >= m.length) i = m.length - 1;
+  const item = m[i];
+  const img = document.createElement("img");
+  img.alt = `Road photo ${i+1} of ${m.length}`;
+  img.src = item.src;
+  $("stage").replaceChildren(img);
+  $("count").textContent = `Image ${i+1} of ${m.length} · rated ${Object.keys(ratings).length}`;
+  $("bar").value = Object.keys(ratings).length / m.length;
+  for (const b of document.querySelectorAll("#buttons button")) b.classList.toggle("on", ratings[item.id] === b.dataset.v);
+}
+function rate(v){
+  ratings[window.MANIFEST[i].id] = v; save();
+  if (i < window.MANIFEST.length - 1) i++;
+  render();
+}
+function buildButtons(){
+  $("buttons").innerHTML = "";
+  for (const [v,label] of CHOICES){
+    const b = document.createElement("button");
+    b.dataset.v = v; b.textContent = `${v} · ${label}`;
+    b.onclick = () => rate(v);
+    $("buttons").appendChild(b);
+  }
+}
+$("start").onclick = () => {
+  who = $("who").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g,"");
+  if (!who) { $("who").focus(); return; }
+  load();
+  const m = window.MANIFEST;
+  i = Math.max(0, m.findIndex(x => !(x.id in ratings)));
+  $("setup").querySelector(".row").hidden = true;
+  $("work").hidden = false;
+  buildButtons(); render();
+};
+$("back").onclick = () => { if (i > 0) { i--; render(); } };
+$("skip").onclick = () => { if (i < window.MANIFEST.length - 1) { i++; render(); } };
+$("export").onclick = () => {
+  const blob = new Blob([JSON.stringify({rater: who, ratings}, null, 1)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `ratings_${who}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+document.addEventListener("keydown", e => {
+  if ($("work").hidden || e.target.tagName === "INPUT") return;
+  if ("01234?".includes(e.key)) rate(e.key);
+  else if (e.key === "ArrowLeft") $("back").click();
+  else if (e.key === "ArrowRight") $("skip").click();
+});
+</script>
+</body>
+</html>
