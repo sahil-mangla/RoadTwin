@@ -164,6 +164,19 @@ def build_cluster(w: Writer) -> None:
             w.add("cluster", split_of(f"cluster-{uploader}"), digest[:12], im, rows)
 
 
+def sanity_check(out: pathlib.Path) -> None:
+    """Fails loudly if a train/val image also sits in a heldout set, or lacks a label file."""
+    heldout = {p.name for d in out.glob("heldout/*/test/images") for p in d.glob("*.*")}
+    for split in ("train", "val"):
+        names = {p.name for p in (out / "images" / split).glob("*.*")}
+        if names & heldout:
+            raise RuntimeError(f"{len(names & heldout)} {split} images also in a heldout test set")
+        missing = [n for n in names if not (out / "labels" / split / f"{pathlib.Path(n).stem}.txt").exists()]
+        if missing:
+            raise RuntimeError(f"{len(missing)} {split} images have no label file")
+    print("sanity check passed: no train/heldout overlap, every image has a label file")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("data/finetune"))
@@ -177,6 +190,7 @@ def main() -> None:
         f"path: {w.out}\ntrain: images/train\nval: images/val\nnames:\n"
         + "".join(f"  {i}: {c}\n" for i, c in enumerate(CLASSES))
     )
+    sanity_check(w.out)
     summary = {k: dict(v) for k, v in sorted(w.counts.items())}
     (w.out / "summary.json").write_text(json.dumps(summary, indent=2))
     for k, v in summary.items():

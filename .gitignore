@@ -13,3 +13,5 @@ data/
 
 # generated research cache
 .planning/research/.cache/
+heldout
+scripts/keepawake.ps1
